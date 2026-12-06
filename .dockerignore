@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+apk
+android
+diagnostics
+*.log
+.env
+.DS_Store

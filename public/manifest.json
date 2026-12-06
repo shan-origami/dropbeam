@@ -1,0 +1,20 @@
+{
+  "name": "DropBeam — file transfer",
+  "short_name": "DropBeam",
+  "description": "Send any file between your devices, encrypted end-to-end.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

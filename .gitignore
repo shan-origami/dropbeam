@@ -1,0 +1,8 @@
+node_modules/
+dist/
+diagnostics/
+apk/
+*.log
+.env
+.DS_Store
+android/keystore/
