@@ -9,19 +9,61 @@ interface Props {
   toast: ToastFn
 }
 
+const EMOJI = [
+  '😀', '😄', '😁', '😊', '😍', '🥰', '😘', '😎',
+  '🤩', '🥳', '😂', '🤣', '😅', '🙃', '😇', '🤔',
+  '😴', '😢', '😭', '😡', '😬', '🤗', '🤝', '🙏',
+  '👍', '👎', '👌', '👏', '🙌', '💪', '🫡', '👋',
+  '❤️', '🔥', '✨', '🎉', '⚡', '✅', '❌', '💯',
+  '🚀', '📦', '📁', '📱', '💬', '⏰', '☕', '🌙',
+]
+
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
 export function ChatScreen({ beam, state, toast }: Props) {
   const [draft, setDraft] = useState('')
+  const [emojiOpen, setEmojiOpen] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const emojiWrapRef = useRef<HTMLDivElement>(null)
   const online = state.net === 'online'
   const canSend = state.peers.length > 0 && online
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
   }, [state.chat.length])
+
+  useEffect(() => {
+    if (!emojiOpen) return
+    const close = (event: PointerEvent) => {
+      if (!emojiWrapRef.current?.contains(event.target as Node)) setEmojiOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEmojiOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [emojiOpen])
+
+  /** Drop the emoji in at the caret, then put the caret right after it. */
+  const addEmoji = (emoji: string) => {
+    const input = inputRef.current
+    const start = input?.selectionStart ?? draft.length
+    const end = input?.selectionEnd ?? start
+    const next = (draft.slice(0, start) + emoji + draft.slice(end)).slice(0, 1000)
+    setDraft(next)
+    const caret = Math.min(start + emoji.length, next.length)
+    requestAnimationFrame(() => {
+      input?.focus()
+      input?.setSelectionRange(caret, caret)
+    })
+  }
 
   const send = (event: React.FormEvent) => {
     event.preventDefault()
@@ -76,7 +118,35 @@ export function ChatScreen({ beam, state, toast }: Props) {
         )}
 
         <form className="chat-form" onSubmit={send}>
+          <div className="emoji-wrap" ref={emojiWrapRef}>
+            <button
+              type="button"
+              className={`btn ghost emoji-toggle ${emojiOpen ? 'is-open' : ''}`}
+              onClick={() => setEmojiOpen((open) => !open)}
+              disabled={!canSend}
+              aria-label="Insert emoji"
+              aria-expanded={emojiOpen}
+            >
+              <Icon name="smile" size={18} />
+            </button>
+            {emojiOpen && (
+              <div className="emoji-panel" role="group" aria-label="Emoji">
+                {EMOJI.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className="emoji-btn"
+                    onClick={() => addEmoji(emoji)}
+                    aria-label={`Insert ${emoji}`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <input
+            ref={inputRef}
             className="input"
             value={draft}
             onChange={(event) => setDraft(event.target.value.slice(0, 1000))}

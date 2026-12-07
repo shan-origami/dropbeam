@@ -4,6 +4,7 @@ export type IconName =
   | 'devices'
   | 'send'
   | 'chat'
+  | 'smile'
   | 'inbox'
   | 'activity'
   | 'upload'
@@ -37,6 +38,13 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M20.5 12.4a7.9 7.9 0 0 1-8.5 7.6 9 9 0 0 1-2.6-.5L4 21l1.2-4a7.4 7.4 0 0 1-.7-3.3 7.9 7.9 0 0 1 8-7.7 7.9 7.9 0 0 1 8 6.4Z" />
       <path d="M8.7 12.2h.01M12.2 12.2h.01M15.7 12.2h.01" />
+    </>
+  ),
+  smile: (
+    <>
+      <circle cx="12" cy="12" r="9.2" />
+      <path d="M8.4 14.2a4.3 4.3 0 0 0 7.2 0" />
+      <path d="M9 9.4h.01M15 9.4h.01" />
     </>
   ),
   inbox: (
