@@ -3,11 +3,12 @@ import { Beam, useBeamState } from './lib/beam'
 import { formatBytes, Icon, type IconName } from './ui'
 import { DevicesScreen } from './screens/DevicesScreen'
 import { SendScreen } from './screens/SendScreen'
+import { ChatScreen } from './screens/ChatScreen'
 import { InboxScreen } from './screens/InboxScreen'
 import { ActivityScreen } from './screens/ActivityScreen'
 import { IncomingSheet } from './screens/IncomingSheet'
 
-export type Tab = 'devices' | 'send' | 'inbox' | 'activity'
+export type Tab = 'devices' | 'send' | 'chat' | 'inbox' | 'activity'
 export type ToastFn = (text: string, tone?: 'ok' | 'err') => void
 
 interface Toast {
@@ -19,6 +20,7 @@ interface Toast {
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'devices', label: 'Devices', icon: 'devices' },
   { id: 'send', label: 'Send', icon: 'send' },
+  { id: 'chat', label: 'Chat', icon: 'chat' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
 ]
@@ -74,6 +76,7 @@ export default function App() {
             <DevicesScreen beam={beam} state={state} toast={toast} onSendFiles={() => setTab('send')} />
           )}
           {tab === 'send' && <SendScreen beam={beam} state={state} toast={toast} />}
+          {tab === 'chat' && <ChatScreen beam={beam} state={state} toast={toast} />}
           {tab === 'inbox' && <InboxScreen beam={beam} state={state} toast={toast} />}
           {tab === 'activity' && <ActivityScreen state={state} />}
         </main>

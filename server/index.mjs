@@ -30,6 +30,8 @@ const PREVIEW_HOSTS = (process.env.PREVIEW_HOSTNAME || '')
 
 /** Rooms: code -> { code, createdAt, peers: Map<id, client> } */
 const rooms = new Map()
+/** Live sockets -> client, so the heartbeat can drop dead connections. */
+const clients = new Map()
 
 function randomId() {
   return randomBytes(8).toString('hex') // 16 ASCII bytes, used as a binary address
@@ -166,6 +168,19 @@ function handleSignalMessage(client, message) {
       if (room) broadcast(room, { t: 'peer-rename', id: client.id, name: client.name }, client.id)
       break
     }
+    case 'chat': {
+      const room = client.room ? rooms.get(client.room) : null
+      if (!room) return
+      const text = String(message.text ?? '')
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+        .trim()
+        .slice(0, 1000)
+      if (!text) return
+      const out = { t: 'chat', id: client.id, name: client.name, text, at: Date.now() }
+      // Echo to the sender too, so every device renders the same conversation.
+      for (const peer of room.peers.values()) send(peer.ws, out)
+      break
+    }
     case 'ping':
       send(client.ws, { t: 'pong' })
       break
@@ -202,6 +217,7 @@ const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: M
 
 wss.on('connection', (ws) => {
   const client = { id: randomId(), name: 'Device', platform: 'Web', room: null, ws, alive: true }
+  clients.set(ws, client)
   ws.on('pong', () => {
     client.alive = true
   })
@@ -217,7 +233,10 @@ wss.on('connection', (ws) => {
       // Malformed frames are dropped; a broken peer cannot break the room.
     }
   })
-  ws.on('close', () => leaveRoom(client))
+  ws.on('close', () => {
+    clients.delete(ws)
+    leaveRoom(client)
+  })
   ws.on('error', () => {
     try {
       ws.close()
@@ -227,9 +246,22 @@ wss.on('connection', (ws) => {
   })
 })
 
+// Drop sockets that stopped answering: a phone that lost signal must not stay
+// listed as a device another peer keeps trying to send to.
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.readyState !== ws.OPEN) continue
+    const client = clients.get(ws)
+    if (!client) continue
+    if (!client.alive) {
+      try {
+        ws.terminate()
+      } catch {
+        /* already gone */
+      }
+      continue
+    }
+    client.alive = false
     ws.ping()
   }
 }, 30000)

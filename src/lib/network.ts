@@ -17,12 +17,21 @@ export interface PeerInfo {
   platform: string
 }
 
+/** A chat line as it arrives from the room. */
+export interface IncomingChat {
+  id: string
+  name: string
+  text: string
+  at: number
+}
+
 export interface NetworkHandlers {
   status: (status: NetStatus, error?: string) => void
   /** custom is true when the room uses the code this device asked for. */
   room: (code: string | null, custom?: boolean) => void
   peers: (peers: PeerInfo[]) => void
   frame: (from: string, frame: ArrayBuffer) => void
+  chat: (message: IncomingChat) => void
 }
 
 interface KeyEntry {
@@ -40,7 +49,29 @@ interface RtcPeer {
 }
 
 const RTC_BOOT_TIMEOUT = 12000
+const ROOM_KEY = 'dropbeam.room.code'
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The pairing this device was last in, so a reload does not lose the code. */
+function savedRoom(): string {
+  try {
+    return String(localStorage.getItem(ROOM_KEY) ?? '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6)
+  } catch {
+    return ''
+  }
+}
+
+function rememberRoom(code: string | null): void {
+  try {
+    if (code) localStorage.setItem(ROOM_KEY, code)
+    else localStorage.removeItem(ROOM_KEY)
+  } catch {
+    /* private mode */
+  }
+}
 
 function ascii16(id: string): Uint8Array {
   const out = new Uint8Array(16)
@@ -53,6 +84,12 @@ export class Network {
   private ws: WebSocket | null = null
   private id = ''
   private code: string | null = null
+  /** The room this device is in (or last was in), used to rejoin after a drop. */
+  private roomCode: string | null = null
+  /** The code this device wanted, for one retry when two devices cold-start together. */
+  private wantedCode = ''
+  private wantedRetried = false
+  private joinRetry: ReturnType<typeof setTimeout> | null = null
   private peers = new Map<string, PeerInfo>()
   private keys = new Map<string, KeyEntry>()
   private rtcPeers = new Map<string, RtcPeer>()
@@ -68,7 +105,12 @@ export class Network {
     private name: string,
     private platform: string,
     private preferredCode = '',
-  ) {}
+  ) {
+    // Pick the pairing back up where this device left it (a reload, a reopened
+    // app or a server restart must not orphan the other device).
+    this.roomCode = savedRoom() || null
+    this.wantedCode = this.roomCode ?? ''
+  }
 
   /** Rename this device and tell the room it is already in. */
   setName(name: string): void {
@@ -84,8 +126,16 @@ export class Network {
     // Re-open the room only while it is empty; with devices already paired the
     // new code applies the next time this device starts a pairing.
     if (this.started && !('join' in this.mode) && this.peers.size === 0) {
+      this.roomCode = null
+      this.wantedCode = code
+      this.wantedRetried = false
       this.sendJson(this.roomMessage())
     }
+  }
+
+  /** Send a chat line to everyone in the room. */
+  sendChat(text: string): void {
+    this.sendJson({ t: 'chat', text })
   }
 
   get peerId(): string {
@@ -98,7 +148,18 @@ export class Network {
 
   async start(joinCode?: string): Promise<void> {
     if (!this.keyPair) this.keyPair = await createKeyPair()
-    this.mode = joinCode ? { join: joinCode.toUpperCase() } : { create: true }
+    const target = joinCode ? joinCode.toUpperCase() : null
+    const sameTarget =
+      target === null ? !('join' in this.mode) : 'join' in this.mode && this.mode.join === target
+    this.mode = target ? { join: target } : { create: true }
+    // A different pairing means a different room: stop resuming the old one.
+    // Starting fresh instead resumes the pairing this device was last in, so a
+    // reload or a reopened app keeps the same code.
+    if (!sameTarget) {
+      this.roomCode = target ? target : savedRoom() || null
+      this.wantedCode = this.roomCode ?? ''
+      this.wantedRetried = false
+    }
     if (this.started) {
       this.sendJson(this.roomMessage())
       return
@@ -117,7 +178,13 @@ export class Network {
 
     ws.onopen = () => {
       this.handlers.status('online')
-      this.sendJson(this.roomMessage())
+      if (this.joinRetry) {
+        clearTimeout(this.joinRetry)
+        this.joinRetry = null
+      }
+      // Coming back from a dropped socket: slip back into the same room instead
+      // of minting a new pairing code the other device does not know.
+      this.sendJson(this.resumeMessage())
       if (this.pingTimer) clearInterval(this.pingTimer)
       this.pingTimer = setInterval(() => this.sendJson({ t: 'ping' }), 25000)
     }
@@ -148,7 +215,13 @@ export class Network {
     const identity = { name: this.name, platform: this.platform }
     return 'join' in this.mode
       ? { t: 'join', code: this.mode.join, ...identity }
-      : { t: 'create', ...identity, code: this.preferredCode || undefined }
+      : { t: 'create', ...identity, code: this.roomCode ?? (this.preferredCode || undefined) }
+  }
+
+  /** First message on a socket: rejoin the old room when there is one. */
+  private resumeMessage(): Record<string, unknown> {
+    if (!this.roomCode) return this.roomMessage()
+    return { t: 'join', code: this.roomCode, name: this.name, platform: this.platform }
   }
 
   private sendJson(message: Record<string, unknown>): void {
@@ -166,6 +239,23 @@ export class Network {
       case 'room': {
         this.id = message.self
         this.code = message.code
+        this.roomCode = message.code
+        rememberRoom(message.code)
+        // Both devices cold-started at the same moment and the server gave this
+        // one a different code: try the pairing we wanted once before settling.
+        if (
+          this.wantedCode &&
+          message.code !== this.wantedCode &&
+          !this.wantedRetried &&
+          this.peers.size === 0
+        ) {
+          this.wantedRetried = true
+          const wanted = this.wantedCode
+          setTimeout(() => {
+            if (this.disposed || this.peers.size > 0 || this.code === wanted) return
+            this.sendJson({ t: 'join', code: wanted, name: this.name, platform: this.platform })
+          }, 1200)
+        }
         this.peers.clear()
         for (const peer of message.peers ?? []) {
           if (peer.id !== this.id) this.peers.set(peer.id, peer)
@@ -202,12 +292,46 @@ export class Network {
       case 'signal':
         void this.handleSignal(String(message.from), message.payload)
         break
-      case 'error':
+      case 'chat': {
+        const text = String(message.text ?? '')
+        if (!text) break
+        this.handlers.chat({
+          id: String(message.id ?? ''),
+          name: String(message.name ?? 'Device'),
+          text,
+          at: Number(message.at) || Date.now(),
+        })
+        break
+      }
+      case 'error': {
+        const reason = String(message.code ?? '')
+        if (reason === 'room-not-found') {
+          // Our room is gone (server restarted, or the host left).
+          if ('join' in this.mode) {
+            this.handlers.status('connecting')
+            this.retryJoin()
+            return
+          }
+          // Re-open the room under the same code so waiting devices can follow.
+          this.sendJson(this.roomMessage())
+          return
+        }
         this.handlers.status('offline', String(message.message ?? 'Connection failed'))
         break
+      }
       default:
         break
     }
+  }
+
+  /** Keep trying to reach a room whose host has not come back yet. */
+  private retryJoin(): void {
+    if (this.joinRetry || this.disposed) return
+    this.joinRetry = setTimeout(() => {
+      this.joinRetry = null
+      if (this.disposed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return
+      this.sendJson(this.roomMessage())
+    }, 4000)
   }
 
   private handleRelay(buffer: ArrayBuffer): void {
@@ -376,8 +500,8 @@ export class Network {
     this.keys.clear()
     for (const id of [...this.rtcPeers.keys()]) this.dropRtc(id)
     this.handlers.peers([])
-    this.handlers.room(null, false)
-    this.code = null
+    // The room code is kept on purpose: a reconnect slips back into the same
+    // room, and the code stays visible on screen while the link is down.
   }
 
   /** Send a frame, preferring the direct channel and falling back to the relay. */
@@ -409,8 +533,10 @@ export class Network {
   dispose(): void {
     this.disposed = true
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    if (this.joinRetry) clearTimeout(this.joinRetry)
     if (this.pingTimer) clearInterval(this.pingTimer)
     this.reconnectTimer = null
+    this.joinRetry = null
     this.pingTimer = null
     this.resetPeers()
     try {

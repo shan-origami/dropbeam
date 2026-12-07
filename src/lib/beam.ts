@@ -6,7 +6,7 @@
  */
 
 import { useSyncExternalStore } from 'react'
-import { Network, type NetStatus, type PeerInfo } from './network'
+import { Network, type IncomingChat, type NetStatus, type PeerInfo } from './network'
 import {
   CHUNK_SIZE,
   MAX_FILE_BYTES,
@@ -62,6 +62,16 @@ export interface IncomingRequest {
   createdAt: number
 }
 
+/** One line in the paired-device chat. */
+export interface ChatEntry {
+  id: string
+  from: string
+  name: string
+  text: string
+  at: number
+  self: boolean
+}
+
 export interface BeamState {
   net: NetStatus
   code: string | null
@@ -73,6 +83,7 @@ export interface BeamState {
   transfers: Transfer[]
   incoming: IncomingRequest[]
   inbox: StoredFileMeta[]
+  chat: ChatEntry[]
   error: string | null
 }
 
@@ -227,6 +238,7 @@ export class Beam {
       transfers: [],
       incoming: [],
       inbox: [],
+      chat: [],
       error: null,
     }
     this.net = new Network(
@@ -236,7 +248,14 @@ export class Beam {
           this.emit(true)
         },
         room: (code, custom = false) => {
-          this.state = { ...this.state, code, codeCustom: Boolean(code) && custom }
+          // A new pairing starts a fresh conversation; a reconnect keeps it.
+          const changed = code !== this.state.code
+          this.state = {
+            ...this.state,
+            code,
+            codeCustom: Boolean(code) && (custom || (!changed && this.state.codeCustom)),
+            chat: changed && this.state.code !== null ? [] : this.state.chat,
+          }
           this.emit(true)
         },
         peers: (peers) => {
@@ -246,6 +265,9 @@ export class Beam {
         },
         frame: (from, frame) => {
           void this.handleFrame(from, frame)
+        },
+        chat: (message) => {
+          this.addChat(message)
         },
       },
       name,
@@ -276,6 +298,36 @@ export class Beam {
     this.net.setPreferredCode(clean)
     this.emit(true)
     return clean
+  }
+
+  // -- chat ----------------------------------------------------------------
+
+  /** Send a line to every paired device (and show it locally right away). */
+  sendChat(text: string): void {
+    const clean = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000)
+    if (!clean) return
+    if (this.state.peers.length === 0) throw new Error('Pair a device before sending a message')
+    if (!this.net.connected) throw new Error('Not connected — trying to reach the room')
+    this.net.sendChat(clean)
+  }
+
+  private addChat(message: IncomingChat): void {
+    const entry: ChatEntry = {
+      id: `${message.id}:${message.at}:${Math.random().toString(36).slice(2, 7)}`,
+      from: message.id,
+      name: message.name,
+      text: message.text.slice(0, 1000),
+      at: message.at,
+      self: message.id === this.net.peerId,
+    }
+    // Ignore an identical echo of a line we already hold.
+    const exists = this.state.chat.some(
+      (row) => row.from === entry.from && row.at === entry.at && row.text === entry.text,
+    )
+    if (exists) return
+    const chat = [...this.state.chat, entry].slice(-200)
+    this.state = { ...this.state, chat }
+    this.emit(true)
   }
 
   // -- store plumbing ------------------------------------------------------

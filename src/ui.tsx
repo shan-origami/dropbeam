@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 export type IconName =
   | 'devices'
   | 'send'
+  | 'chat'
   | 'inbox'
   | 'activity'
   | 'upload'
@@ -30,6 +31,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M21.5 2.5 11 13" />
       <path d="M21.5 2.5 14.8 21.5l-3.8-8.5-8.5-3.8 19-6.7Z" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M20.5 12.4a7.9 7.9 0 0 1-8.5 7.6 9 9 0 0 1-2.6-.5L4 21l1.2-4a7.4 7.4 0 0 1-.7-3.3 7.9 7.9 0 0 1 8-7.7 7.9 7.9 0 0 1 8 6.4Z" />
+      <path d="M8.7 12.2h.01M12.2 12.2h.01M15.7 12.2h.01" />
     </>
   ),
   inbox: (
