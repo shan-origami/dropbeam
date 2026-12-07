@@ -35,6 +35,13 @@ function randomId() {
   return randomBytes(8).toString('hex') // 16 ASCII bytes, used as a binary address
 }
 
+function normalizeCode(value) {
+  return String(value ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6)
+}
+
 function randomCode() {
   for (;;) {
     const bytes = randomBytes(6)
@@ -86,7 +93,12 @@ function handleSignalMessage(client, message) {
       leaveRoom(client)
       client.name = cleanName(message.name, 'Device')
       client.platform = cleanName(message.platform, 'Web')
-      const room = { code: randomCode(), createdAt: Date.now(), peers: new Map() }
+      // A device may ask for its own memorable code. Fall back to a random one
+      // when it is malformed or already handed out to another pairing.
+      const requested = normalizeCode(message.code)
+      const preferred = requested.length >= 4 ? requested : ''
+      const code = preferred && !rooms.has(preferred) ? preferred : randomCode()
+      const room = { code, createdAt: Date.now(), peers: new Map() }
       rooms.set(room.code, room)
       room.peers.set(client.id, client)
       client.room = room.code
@@ -95,14 +107,13 @@ function handleSignalMessage(client, message) {
         code: room.code,
         self: client.id,
         peers: peerList(room, client.id),
+        preferred,
+        custom: Boolean(preferred) && code === preferred,
       })
       break
     }
     case 'join': {
-      const code = String(message.code || '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '')
-        .slice(0, 6)
+      const code = normalizeCode(message.code)
       const room = rooms.get(code)
       if (!room) {
         // Slow down anyone fishing for pairing codes.
@@ -147,6 +158,12 @@ function handleSignalMessage(client, message) {
       const target = room.peers.get(String(message.to))
       if (!target) return
       send(target.ws, { t: 'signal', from: client.id, payload: message.payload })
+      break
+    }
+    case 'rename': {
+      client.name = cleanName(message.name, client.name)
+      const room = client.room ? rooms.get(client.room) : null
+      if (room) broadcast(room, { t: 'peer-rename', id: client.id, name: client.name }, client.id)
       break
     }
     case 'ping':

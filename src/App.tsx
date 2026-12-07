@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Beam, useBeamState } from './lib/beam'
 import { formatBytes, Icon, type IconName } from './ui'
 import { DevicesScreen } from './screens/DevicesScreen'
@@ -78,7 +78,19 @@ export default function App() {
           {tab === 'activity' && <ActivityScreen state={state} />}
         </main>
 
-        <nav className="tabbar" aria-label="Primary">
+        <nav
+          className="tabbar"
+          aria-label="Primary"
+          style={
+            {
+              '--tab-index': Math.max(
+                0,
+                TABS.findIndex((item) => item.id === tab),
+              ),
+            } as CSSProperties
+          }
+        >
+          <span className="tab-indicator" aria-hidden="true" />
           {TABS.map((item) => (
             <button
               key={item.id}

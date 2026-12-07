@@ -65,6 +65,9 @@ export interface IncomingRequest {
 export interface BeamState {
   net: NetStatus
   code: string | null
+  /** True when the room runs on the custom code this device saved. */
+  codeCustom: boolean
+  preferredCode: string
   peers: PeerInfo[]
   me: { id: string; name: string; platform: string }
   transfers: Transfer[]
@@ -124,10 +127,25 @@ const NOUNS = [
   'Orbit', 'Cedar', 'Kestrel', 'Delta', 'Marble', 'Pine', 'Pixel', 'Arrow',
 ]
 const NAME_KEY = 'dropbeam.device.name'
+const CODE_KEY = 'dropbeam.pairing.code'
 
 function randomName(): string {
   const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)]
   return `${pick(ADJECTIVES)} ${pick(NOUNS)}`
+}
+
+/** Names travel to other devices, so keep them printable and short. */
+export function cleanDeviceName(value: string, fallback = 'Device'): string {
+  const text = typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f<>]/g, '').trim() : ''
+  return (text || fallback).slice(0, 40)
+}
+
+/** Pairing codes are 4-6 characters from A-Z and 0-9. */
+export function cleanPairingCode(value: string): string {
+  return String(value ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6)
 }
 
 export function deviceName(): string {
@@ -142,6 +160,34 @@ export function deviceName(): string {
   }
 }
 
+/** Persist the edited name so every session and every peer sees it. */
+export function storeDeviceName(value: string): string {
+  const name = cleanDeviceName(value, 'Device')
+  try {
+    localStorage.setItem(NAME_KEY, name)
+  } catch {
+    /* private mode: keep it for this session only */
+  }
+  return name
+}
+
+export function preferredCode(): string {
+  try {
+    return cleanPairingCode(localStorage.getItem(CODE_KEY) ?? '')
+  } catch {
+    return ''
+  }
+}
+
+function storePreferredCode(code: string): void {
+  try {
+    if (code) localStorage.setItem(CODE_KEY, code)
+    else localStorage.removeItem(CODE_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
 export function detectPlatform(): string {
   const ua = navigator.userAgent
   if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS'
@@ -153,7 +199,8 @@ export function detectPlatform(): string {
 }
 
 const platform = detectPlatform()
-const name = deviceName()
+let name = deviceName()
+let savedCode = preferredCode()
 
 // -- engine -----------------------------------------------------------------
 
@@ -173,6 +220,8 @@ export class Beam {
     this.state = {
       net: 'idle',
       code: null,
+      codeCustom: false,
+      preferredCode: savedCode,
       peers: [],
       me: { id: '', name, platform },
       transfers: [],
@@ -186,8 +235,8 @@ export class Beam {
           this.state = { ...this.state, net: status, error: error ?? (status === 'online' ? null : this.state.error) }
           this.emit(true)
         },
-        room: (code) => {
-          this.state = { ...this.state, code }
+        room: (code, custom = false) => {
+          this.state = { ...this.state, code, codeCustom: Boolean(code) && custom }
           this.emit(true)
         },
         peers: (peers) => {
@@ -201,7 +250,32 @@ export class Beam {
       },
       name,
       platform,
+      savedCode,
     )
+  }
+
+  // -- identity ------------------------------------------------------------
+
+  /** Save a new display name and push it to the room immediately. */
+  rename(next: string): string {
+    const clean = storeDeviceName(next)
+    name = clean
+    this.state = { ...this.state, me: { ...this.state.me, name: clean } }
+    this.net.setName(clean)
+    this.emit(true)
+    return clean
+  }
+
+  /** Remember a custom pairing code (or clear it to go back to random codes). */
+  setPreferredCode(value: string | null): string {
+    const clean = value ? cleanPairingCode(value) : ''
+    if (clean && clean.length < 4) throw new Error('Use 4 to 6 letters or numbers')
+    savedCode = clean
+    storePreferredCode(clean)
+    this.state = { ...this.state, preferredCode: clean }
+    this.net.setPreferredCode(clean)
+    this.emit(true)
+    return clean
   }
 
   // -- store plumbing ------------------------------------------------------

@@ -484,6 +484,60 @@ ul {
   box-shadow: none;
 }
 
+/* ------------------------------------------------------------- profile --- */
+
+.profile-card {
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(34, 211, 238, 0.14), transparent 58%),
+    var(--surface);
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-head .avatar {
+  width: 46px;
+  height: 46px;
+  flex-basis: 46px;
+  font-size: 18px;
+}
+
+.code-tag {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.code-tag.is-custom {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.code-help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.code-help .btn.ghost {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
 /* -------------------------------------------------------------- devices -- */
 
 .device-list,
@@ -956,6 +1010,9 @@ ul {
 /* -------------------------------------------------------------- tab bar -- */
 
 .tabbar {
+  --tabbar-pad: 10px;
+  --tabbar-gap: 4px;
+  --tab-index: 0;
   position: absolute;
   left: 0;
   right: 0;
@@ -963,15 +1020,40 @@ ul {
   z-index: 6;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  gap: var(--tabbar-gap);
+  padding: 8px var(--tabbar-pad) calc(8px + env(safe-area-inset-bottom));
   min-height: var(--tabbar-height);
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--shell) 88%, transparent);
   backdrop-filter: blur(22px);
 }
 
+/* Sliding selector: one pill that glides between the four tabs. */
+.tab-indicator {
+  position: absolute;
+  z-index: 0;
+  top: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: var(--tabbar-pad);
+  width: calc((100% - (2 * var(--tabbar-pad)) - (3 * var(--tabbar-gap))) / 4);
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(160deg, var(--surface-strong), var(--surface));
+  box-shadow: 0 10px 26px -18px var(--accent);
+  transform: translateX(calc(var(--tab-index) * (100% + var(--tabbar-gap))));
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-indicator {
+    transition: none;
+  }
+}
+
 .tab {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -994,11 +1076,30 @@ ul {
 
 .tab.is-active {
   color: var(--text);
-  background: var(--surface);
+  background: transparent;
 }
 
 .tab.is-active .tab-icon {
   color: var(--accent-2);
+  animation: tab-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tab-pop {
+  0% {
+    transform: translateY(2px) scale(0.82);
+  }
+  55% {
+    transform: translateY(-3px) scale(1.12);
+  }
+  100% {
+    transform: translateY(-1px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab.is-active .tab-icon {
+    animation: none;
+  }
 }
 
 .tab-icon {

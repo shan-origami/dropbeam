@@ -6,3 +6,6 @@ apk/
 .env
 .DS_Store
 android/keystore/
+
+# local release bundles
+dropbeam-source.zip

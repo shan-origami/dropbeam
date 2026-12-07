@@ -19,7 +19,8 @@ export interface PeerInfo {
 
 export interface NetworkHandlers {
   status: (status: NetStatus, error?: string) => void
-  room: (code: string | null) => void
+  /** custom is true when the room uses the code this device asked for. */
+  room: (code: string | null, custom?: boolean) => void
   peers: (peers: PeerInfo[]) => void
   frame: (from: string, frame: ArrayBuffer) => void
 }
@@ -66,7 +67,26 @@ export class Network {
     private handlers: NetworkHandlers,
     private name: string,
     private platform: string,
+    private preferredCode = '',
   ) {}
+
+  /** Rename this device and tell the room it is already in. */
+  setName(name: string): void {
+    if (!name || name === this.name) return
+    this.name = name
+    if (this.started) this.sendJson({ t: 'rename', name })
+  }
+
+  /** Change the code this device asks for the next time it hosts a pairing. */
+  setPreferredCode(code: string): void {
+    if (code === this.preferredCode) return
+    this.preferredCode = code
+    // Re-open the room only while it is empty; with devices already paired the
+    // new code applies the next time this device starts a pairing.
+    if (this.started && !('join' in this.mode) && this.peers.size === 0) {
+      this.sendJson(this.roomMessage())
+    }
+  }
 
   get peerId(): string {
     return this.id
@@ -128,7 +148,7 @@ export class Network {
     const identity = { name: this.name, platform: this.platform }
     return 'join' in this.mode
       ? { t: 'join', code: this.mode.join, ...identity }
-      : { t: 'create', ...identity }
+      : { t: 'create', ...identity, code: this.preferredCode || undefined }
   }
 
   private sendJson(message: Record<string, unknown>): void {
@@ -150,9 +170,17 @@ export class Network {
         for (const peer of message.peers ?? []) {
           if (peer.id !== this.id) this.peers.set(peer.id, peer)
         }
-        this.handlers.room(this.code)
+        this.handlers.room(this.code, Boolean(message.custom))
         this.handlers.peers([...this.peers.values()])
         for (const peer of this.peers.values()) this.sendPublicKey(peer.id)
+        break
+      }
+      case 'peer-rename': {
+        const peer = this.peers.get(String(message.id))
+        if (!peer) break
+        peer.name = String(message.name ?? peer.name)
+        this.peers.set(peer.id, peer)
+        this.handlers.peers([...this.peers.values()])
         break
       }
       case 'peer-join': {
@@ -348,7 +376,7 @@ export class Network {
     this.keys.clear()
     for (const id of [...this.rtcPeers.keys()]) this.dropRtc(id)
     this.handlers.peers([])
-    this.handlers.room(null)
+    this.handlers.room(null, false)
     this.code = null
   }
 

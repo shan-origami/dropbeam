@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Beam, BeamState } from '../lib/beam'
+import { cleanPairingCode } from '../lib/beam'
 import type { ToastFn } from '../App'
 import { EmptyState, Icon } from '../ui'
 
@@ -14,6 +15,54 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+
+  const [nameDraft, setNameDraft] = useState(state.me.name)
+  const [codeDraft, setCodeDraft] = useState(state.preferredCode)
+
+  useEffect(() => {
+    setNameDraft(state.me.name)
+  }, [state.me.name])
+
+  useEffect(() => {
+    setCodeDraft(state.preferredCode)
+  }, [state.preferredCode])
+
+  const nameDirty = nameDraft.trim() !== state.me.name && nameDraft.trim().length > 0
+
+  const saveName = (event: React.FormEvent) => {
+    event.preventDefault()
+    const next = beam.rename(nameDraft)
+    setNameDraft(next)
+    toast('Name updated — paired devices see it')
+  }
+
+  const savePreferred = (event: React.FormEvent) => {
+    event.preventDefault()
+    const clean = cleanPairingCode(codeDraft)
+    if (clean.length > 0 && clean.length < 4) {
+      toast('Use 4 to 6 letters or numbers', 'err')
+      return
+    }
+    try {
+      beam.setPreferredCode(clean || null)
+      const live = clean && state.peers.length === 0
+      toast(
+        clean
+          ? live
+            ? `Pairing code set to ${clean}`
+            : `Saved ${clean} — it applies to the next pairing`
+          : 'Back to random pairing codes',
+      )
+    } catch (error) {
+      toast((error as Error).message, 'err')
+    }
+  }
+
+  const useRandom = () => {
+    setCodeDraft('')
+    beam.setPreferredCode(null)
+    toast('Back to random pairing codes')
+  }
 
   const copyCode = async () => {
     if (!state.code) return
@@ -45,9 +94,9 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
 
   const join = async (event: React.FormEvent) => {
     event.preventDefault()
-    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const clean = cleanPairingCode(code)
     if (clean.length < 4) {
-      setLocalError('Enter the 6-character code shown on the other device')
+      setLocalError('Enter the pairing code shown on the other device')
       return
     }
     setBusy(true)
@@ -65,6 +114,33 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
 
   return (
     <div className="stack">
+      <section className="card profile-card">
+        <div className="profile-head">
+          <span className="avatar">{state.me.name.slice(0, 1).toUpperCase()}</span>
+          <div className="device-meta">
+            <p className="eyebrow">Your name</p>
+            <strong>{state.me.name}</strong>
+            <span className="muted small">
+              {state.me.platform} · this is what paired devices see
+            </span>
+          </div>
+        </div>
+        <form className="join-row" onSubmit={saveName}>
+          <input
+            className="input"
+            value={nameDraft}
+            onChange={(event) => setNameDraft(event.target.value.slice(0, 40))}
+            placeholder="e.g. Shan's phone"
+            maxLength={40}
+            autoComplete="nickname"
+            aria-label="Your display name"
+          />
+          <button type="submit" className="btn primary" disabled={!nameDirty}>
+            Save
+          </button>
+        </form>
+      </section>
+
       <section className="card code-card">
         <div className="code-head">
           <div>
@@ -85,6 +161,43 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
         <p className="muted small">
           Enter this code on another device running DropBeam to open a private, encrypted channel.
         </p>
+        {state.code && (
+          <span className={`code-tag ${state.codeCustom ? 'is-custom' : ''}`}>
+            {state.codeCustom ? 'Custom code' : 'Auto code'}
+          </span>
+        )}
+        {state.preferredCode && state.code && !state.codeCustom && (
+          <p className="muted small">
+            Your saved code {state.preferredCode} isn’t in use in this pairing — it applies the
+            next time this device starts a new pairing.
+          </p>
+        )}
+      </section>
+
+      <section className="card">
+        <p className="eyebrow">Default pairing code</p>
+        <form className="join-row" onSubmit={savePreferred}>
+          <input
+            className="input code-input"
+            value={codeDraft}
+            onChange={(event) => setCodeDraft(cleanPairingCode(event.target.value))}
+            placeholder="Custom code"
+            inputMode="text"
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="Your default pairing code"
+          />
+          <button type="submit" className="btn primary">
+            Save
+          </button>
+        </form>
+        <div className="code-help">
+          <span className="muted small">4–6 letters or numbers · use the same code on your own devices</span>
+          <button type="button" className="btn ghost" onClick={useRandom} disabled={!state.preferredCode}>
+            Use random
+          </button>
+        </div>
       </section>
 
       <section className="card">
@@ -94,7 +207,7 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
             className="input code-input"
             value={code}
             onChange={(event) => {
-              setCode(event.target.value.toUpperCase().slice(0, 6))
+              setCode(cleanPairingCode(event.target.value))
               setLocalError(null)
             }}
             placeholder="ABC123"
@@ -104,7 +217,7 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
             spellCheck={false}
             aria-label="Pairing code from the other device"
           />
-          <button type="submit" className="btn primary" disabled={busy || code.trim().length < 4}>
+          <button type="submit" className="btn primary" disabled={busy || code.length < 4}>
             {busy ? 'Joining…' : 'Join'}
           </button>
         </form>
@@ -127,7 +240,7 @@ export function DevicesScreen({ beam, state, toast, onSendFiles }: Props) {
           <ul className="device-list">
             {state.peers.map((peer) => (
               <li key={peer.id} className="device-row">
-                <span className="avatar">{peer.name.slice(0, 1)}</span>
+                <span className="avatar">{peer.name.slice(0, 1).toUpperCase()}</span>
                 <div className="device-meta">
                   <strong>{peer.name}</strong>
                   <span className="muted small">
