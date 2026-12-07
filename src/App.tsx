@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Beam, useBeamState } from './lib/beam'
 import { formatBytes, Icon, type IconName } from './ui'
 import { DevicesScreen } from './screens/DevicesScreen'
@@ -30,6 +30,8 @@ export default function App() {
   const state = useBeamState(beam)
   const [tab, setTab] = useState<Tab>('devices')
   const [toasts, setToasts] = useState<Toast[]>([])
+  const [unreadChat, setUnreadChat] = useState(0)
+  const seenChat = useRef(0)
 
   const toast: ToastFn = (text, tone = 'ok') => {
     const id = Date.now() + Math.random()
@@ -51,6 +53,21 @@ export default function App() {
   const activeIncoming = state.incoming[0]
   const pendingCount = state.incoming.length
   const inboxCount = state.inbox.length
+  const peerChatCount = useMemo(
+    () => state.chat.reduce((total, line) => (line.self ? total : total + 1), 0),
+    [state.chat],
+  )
+
+  // Chat lines from the other device bump a badge until the Chat tab is opened.
+  useEffect(() => {
+    if (tab === 'chat') {
+      seenChat.current = peerChatCount
+      setUnreadChat(0)
+      return
+    }
+    seenChat.current = Math.min(seenChat.current, peerChatCount)
+    setUnreadChat(peerChatCount - seenChat.current)
+  }, [tab, peerChatCount])
 
   return (
     <div className="app">
@@ -105,6 +122,7 @@ export default function App() {
               <span className="tab-icon">
                 <Icon name={item.icon} size={21} />
                 {item.id === 'inbox' && inboxCount > 0 && <i className="badge">{inboxCount > 9 ? '9+' : inboxCount}</i>}
+                {item.id === 'chat' && unreadChat > 0 && <i className="badge">{unreadChat > 9 ? '9+' : unreadChat}</i>}
                 {item.id === 'devices' && pendingCount > 0 && <i className="badge badge-accent">{pendingCount}</i>}
               </span>
               <span>{item.label}</span>
